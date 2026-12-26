@@ -8,9 +8,9 @@ softdepend: [LuckPerms, spark, PlaceholderAPI]
 commands:
   tablist:
     description: Manage BetterTablistPaper.
-    usage: /tablist reload
+    usage: /tablist <editor|reload>
     permission: bettertablist.admin
 permissions:
   bettertablist.admin:
-    description: Allows reloading the tab list configuration.
+    description: Allows editing and reloading the tab list.
     default: op

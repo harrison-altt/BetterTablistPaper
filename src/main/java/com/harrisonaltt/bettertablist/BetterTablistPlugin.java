@@ -30,6 +30,7 @@ import java.util.regex.Pattern;
 
 public final class BetterTablistPlugin extends JavaPlugin implements Listener {
     private static final Pattern HEX = Pattern.compile("&#([A-Fa-f0-9]{6})");
+    private static final Pattern HEX_TAG = Pattern.compile("<#([A-Fa-f0-9]{6})>");
     private static final Pattern GRADIENT = Pattern.compile("<gradient:#([A-Fa-f0-9]{6}):#([A-Fa-f0-9]{6})>(.*?)</gradient>", Pattern.DOTALL);
     private static final DecimalFormat DECIMAL = new DecimalFormat("0.0");
     private final Map<UUID, Long> activity = new ConcurrentHashMap<>();
@@ -288,10 +289,17 @@ public final class BetterTablistPlugin extends JavaPlugin implements Listener {
     }
 
     private String color(String input) {
-        Matcher gm = GRADIENT.matcher(input);
+        Matcher tags = HEX_TAG.matcher(input);
+        StringBuffer tagged = new StringBuffer();
+        while (tags.find()) tags.appendReplacement(tagged, Matcher.quoteReplacement("&#" + tags.group(1)));
+        tags.appendTail(tagged);
+
+        Matcher gm = GRADIENT.matcher(tagged.toString());
         StringBuffer gradientText = new StringBuffer();
-        while (gm.find()) gm.appendReplacement(gradientText, Matcher.quoteReplacement(makeGradient(gm.group(3), gm.group(1), gm.group(2))));
+        while (gm.find()) gm.appendReplacement(gradientText,
+                Matcher.quoteReplacement(makeGradient(gm.group(3), gm.group(1), gm.group(2))));
         gm.appendTail(gradientText);
+
         Matcher hm = HEX.matcher(gradientText.toString());
         StringBuffer out = new StringBuffer();
         while (hm.find()) {
@@ -303,19 +311,43 @@ public final class BetterTablistPlugin extends JavaPlugin implements Listener {
         return ChatColor.translateAlternateColorCodes('&', out.toString());
     }
 
-    private String makeGradient(String text, String a, String b) {
-        int[] x = rgb(a), y = rgb(b);
-        int count = text.codePointCount(0, text.length()), n = 0;
-        StringBuilder out = new StringBuilder();
+    private String makeGradient(String text, String startHex, String endHex) {
+        List<String> tokens = new ArrayList<>();
+        int visibleCount = 0;
         for (int i = 0; i < text.length();) {
-            int cp = text.codePointAt(i);
-            double t = count <= 1 ? 0 : (double)n / (count - 1);
+            if (i + 8 <= text.length() && text.startsWith("&#", i)
+                    && text.substring(i + 2, i + 8).matches("[A-Fa-f0-9]{6}")) {
+                tokens.add(text.substring(i, i + 8));
+                i += 8;
+            } else if (i + 1 < text.length()
+                    && (text.charAt(i) == '&' || text.charAt(i) == '§')
+                    && "0123456789abcdefklmnorABCDEFKLMNOR".indexOf(text.charAt(i + 1)) >= 0) {
+                tokens.add(text.substring(i, i + 2));
+                i += 2;
+            } else {
+                int cp = text.codePointAt(i);
+                tokens.add(new String(Character.toChars(cp)));
+                i += Character.charCount(cp);
+                visibleCount++;
+            }
+        }
+
+        int[] start = rgb(startHex), end = rgb(endHex);
+        StringBuilder out = new StringBuilder();
+        int visibleIndex = 0;
+        for (String token : tokens) {
+            if (token.startsWith("&#") || (token.length() == 2
+                    && (token.charAt(0) == '&' || token.charAt(0) == '§'))) {
+                out.append(token);
+                continue;
+            }
+            double ratio = visibleCount <= 1 ? 0 : (double) visibleIndex / (visibleCount - 1);
             String hex = String.format("%02X%02X%02X",
-                    (int)Math.round(x[0] + (y[0]-x[0])*t),
-                    (int)Math.round(x[1] + (y[1]-x[1])*t),
-                    (int)Math.round(x[2] + (y[2]-x[2])*t));
-            out.append("&#").append(hex).appendCodePoint(cp);
-            i += Character.charCount(cp); n++;
+                    (int) Math.round(start[0] + (end[0] - start[0]) * ratio),
+                    (int) Math.round(start[1] + (end[1] - start[1]) * ratio),
+                    (int) Math.round(start[2] + (end[2] - start[2]) * ratio));
+            out.append("&#").append(hex).append(token);
+            visibleIndex++;
         }
         return out.toString();
     }

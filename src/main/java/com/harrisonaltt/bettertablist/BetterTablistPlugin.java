@@ -1,0 +1,198 @@
+package com.harrisonaltt.bettertablist;
+
+import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer;
+import org.bukkit.Bukkit;
+import org.bukkit.ChatColor;
+import org.bukkit.World;
+import org.bukkit.command.Command;
+import org.bukkit.command.CommandSender;
+import org.bukkit.entity.Player;
+import org.bukkit.event.EventHandler;
+import org.bukkit.event.Listener;
+import org.bukkit.event.player.PlayerJoinEvent;
+import org.bukkit.event.player.PlayerMoveEvent;
+import org.bukkit.plugin.java.JavaPlugin;
+import org.bukkit.scheduler.BukkitTask;
+
+import java.lang.management.ManagementFactory;
+import java.text.DecimalFormat;
+import java.text.SimpleDateFormat;
+import java.util.*;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+public final class BetterTablistPlugin extends JavaPlugin implements Listener {
+    private static final Pattern HEX = Pattern.compile("&#([A-Fa-f0-9]{6})");
+    private static final Pattern GRADIENT = Pattern.compile("<gradient:#([A-Fa-f0-9]{6}):#([A-Fa-f0-9]{6})>(.*?)</gradient>", Pattern.DOTALL);
+    private static final DecimalFormat DECIMAL = new DecimalFormat("0.0");
+    private final Map<UUID, Long> activity = new HashMap<>();
+    private BukkitTask updater;
+    private long started;
+    private int headerFrame, footerFrame;
+
+    @Override public void onEnable() {
+        saveDefaultConfig();
+        started = System.currentTimeMillis();
+        Bukkit.getPluginManager().registerEvents(this, this);
+        startUpdater();
+        getLogger().info("BetterTablistPaper enabled.");
+    }
+
+    @Override public void onDisable() {
+        if (updater != null) updater.cancel();
+        for (Player p : Bukkit.getOnlinePlayers()) {
+            p.sendPlayerListHeaderAndFooter(Component.empty(), Component.empty());
+            p.setPlayerListName(p.getName());
+        }
+    }
+
+    private void startUpdater() {
+        if (updater != null) updater.cancel();
+        long period = Math.max(1, getConfig().getLong("appearance.update-interval-ticks", 20));
+        updater = Bukkit.getScheduler().runTaskTimer(this, this::updateAll, 1L, period);
+    }
+
+    private void updateAll() {
+        List<String> headers = getConfig().getStringList("appearance.header");
+        List<String> footers = getConfig().getStringList("appearance.footer");
+        List<Player> players = new ArrayList<>(Bukkit.getOnlinePlayers());
+        String sort = getConfig().getString("sorting.sort-mode", "RANK").toUpperCase(Locale.ROOT);
+        if (sort.equals("ALPHABETICAL") || sort.equals("RANK"))
+            players.sort(Comparator.comparing(Player::getName, String.CASE_INSENSITIVE_ORDER));
+        for (int i = 0; i < players.size(); i++) {
+            Player p = players.get(i);
+            String h = headers.isEmpty() ? "" : headers.get(headerFrame % headers.size());
+            String f = footers.isEmpty() ? "" : footers.get(footerFrame % footers.size());
+            p.sendPlayerListHeaderAndFooter(render(h, p), render(f, p));
+            p.setPlayerListName(color(playerName(p)));
+            p.setPlayerListOrder(i);
+        }
+        if (!headers.isEmpty()) headerFrame = (headerFrame + 1) % headers.size();
+        if (!footers.isEmpty()) footerFrame = (footerFrame + 1) % footers.size();
+    }
+
+    private String playerName(Player p) {
+        String format = getConfig().getString("appearance.display-name-format", "{name}");
+        String prefix = "", suffix = "";
+        if (Bukkit.getPluginManager().isPluginEnabled("LuckPerms")) {
+            try {
+                Class<?> provider = Class.forName("net.luckperms.api.LuckPermsProvider");
+                Object api = provider.getMethod("get").invoke(null);
+                Object manager = api.getClass().getMethod("getUserManager").invoke(api);
+                Object user = manager.getClass().getMethod("getUser", UUID.class).invoke(manager, p.getUniqueId());
+                if (user != null) {
+                    Object cached = user.getClass().getMethod("getCachedData").invoke(user);
+                    Object meta = cached.getClass().getMethod("getMetaData").invoke(cached);
+                    Object pre = meta.getClass().getMethod("getPrefix").invoke(meta);
+                    Object suf = meta.getClass().getMethod("getSuffix").invoke(meta);
+                    prefix = pre == null ? "" : pre.toString();
+                    suffix = suf == null ? "" : suf.toString();
+                }
+            } catch (ReflectiveOperationException ignored) { }
+        }
+        String rank = ChatColor.stripColor(ChatColor.translateAlternateColorCodes('&', prefix));
+        String result = format.replace("{name}", p.getName()).replace("{prefix}", prefix)
+                .replace("{suffix}", suffix).replace("{rank}", rank)
+                .replace("{primary_group}", rank).replace("{display_name}", p.getName())
+                .replace("{world}", p.getWorld().getName()).replace("{dimension}", dimension(p.getWorld()))
+                .replace("{health}", DECIMAL.format(p.getHealth())).replace("{ping}", String.valueOf(p.getPing()))
+                .replace("{gamemode}", p.getGameMode().name());
+        boolean afk = isAfk(p);
+        result = result.replace("#AFK", afk ? getConfig().getString("players.afk.label", "[AFK]") : "");
+        if (afk && getConfig().getBoolean("players.afk.grey-out", true)) result = "&7" + result;
+        return result;
+    }
+
+    private Component render(String input, Player p) {
+        String s = input.replace("#SERVERNAME", getConfig().getString("appearance.server-name", "Server"))
+                .replace("#PLAYERCOUNT", String.valueOf(Bukkit.getOnlinePlayers().size()))
+                .replace("#MAXPLAYERS", String.valueOf(Bukkit.getMaxPlayers()))
+                .replace("#UPTIME", uptime()).replace("#DATE", new SimpleDateFormat(getConfig().getString("format.date-pattern", "MM/dd/yyyy")).format(new Date()))
+                .replace("#TIME", new SimpleDateFormat(getConfig().getString("format.time-pattern", "hh:mm a")).format(new Date()));
+        if (p != null) s = s.replace("#PLAYERNAME", p.getName()).replace("#PING", String.valueOf(p.getPing()))
+                .replace("#WORLD", p.getWorld().getName()).replace("#DIMENSION", dimension(p.getWorld()))
+                .replace("#HEALTH", DECIMAL.format(p.getHealth())).replace("#GAMEMODE", p.getGameMode().name())
+                .replace("#RANK", p.getName()).replace("#AFK", isAfk(p) ? getConfig().getString("players.afk.label", "[AFK]") : "");
+        double tps = 20, mspt = 0;
+        try { tps = Math.min(20, Bukkit.getTPS()[0]); mspt = Bukkit.getAverageTickTime(); } catch (Throwable ignored) { }
+        Runtime rt = Runtime.getRuntime();
+        double cpu = 0;
+        try {
+            var bean = ManagementFactory.getOperatingSystemMXBean();
+            if (bean instanceof com.sun.management.OperatingSystemMXBean ext) cpu = Math.max(0, ext.getCpuLoad() * 100);
+        } catch (Throwable ignored) { }
+        long used = rt.totalMemory() - rt.freeMemory();
+        s = s.replace("#TPS", DECIMAL.format(tps)).replace("#CTPS", (tps >= 18 ? "&a" : tps >= 15 ? "&e" : "&c") + DECIMAL.format(tps))
+                .replace("#MSPT", DECIMAL.format(mspt)).replace("#CMSPT", (mspt <= 40 ? "&a" : mspt <= 50 ? "&e" : "&c") + DECIMAL.format(mspt))
+                .replace("#CPU", DECIMAL.format(cpu)).replace("#CCPU", (cpu < 75 ? "&a" : cpu < 90 ? "&e" : "&c") + DECIMAL.format(cpu))
+                .replace("#MEMORY", String.format(Locale.US, "%.0f MB", used / 1048576.0))
+                .replace("#N", "\n");
+        return LegacyComponentSerializer.legacySection().deserialize(color(s));
+    }
+
+    private String color(String input) {
+        Matcher gm = GRADIENT.matcher(input);
+        StringBuffer gradientText = new StringBuffer();
+        while (gm.find()) gm.appendReplacement(gradientText, Matcher.quoteReplacement(makeGradient(gm.group(3), gm.group(1), gm.group(2))));
+        gm.appendTail(gradientText);
+        Matcher hm = HEX.matcher(gradientText.toString());
+        StringBuffer out = new StringBuffer();
+        while (hm.find()) {
+            StringBuilder code = new StringBuilder("§x");
+            for (char c : hm.group(1).toCharArray()) code.append('§').append(c);
+            hm.appendReplacement(out, Matcher.quoteReplacement(code.toString()));
+        }
+        hm.appendTail(out);
+        return ChatColor.translateAlternateColorCodes('&', out.toString());
+    }
+
+    private String makeGradient(String text, String a, String b) {
+        int[] x = rgb(a), y = rgb(b);
+        int count = text.codePointCount(0, text.length()), n = 0;
+        StringBuilder out = new StringBuilder();
+        for (int i = 0; i < text.length();) {
+            int cp = text.codePointAt(i);
+            double t = count <= 1 ? 0 : (double)n / (count - 1);
+            String hex = String.format("%02X%02X%02X",
+                    (int)Math.round(x[0] + (y[0]-x[0])*t),
+                    (int)Math.round(x[1] + (y[1]-x[1])*t),
+                    (int)Math.round(x[2] + (y[2]-x[2])*t));
+            out.append("&#").append(hex).appendCodePoint(cp);
+            i += Character.charCount(cp); n++;
+        }
+        return out.toString();
+    }
+    private int[] rgb(String h) { return new int[]{Integer.parseInt(h.substring(0,2),16), Integer.parseInt(h.substring(2,4),16), Integer.parseInt(h.substring(4,6),16)}; }
+    private boolean isAfk(Player p) {
+        if (!getConfig().getBoolean("players.afk.enabled", true)) return false;
+        long last = activity.getOrDefault(p.getUniqueId(), System.currentTimeMillis());
+        return System.currentTimeMillis() - last >= Math.max(1, getConfig().getLong("players.afk.idle-seconds", 300)) * 1000L;
+    }
+    @EventHandler public void onMove(PlayerMoveEvent e) {
+        if (e.getTo() == null) return;
+        if (e.getFrom().getX()!=e.getTo().getX() || e.getFrom().getY()!=e.getTo().getY() || e.getFrom().getZ()!=e.getTo().getZ()
+                || e.getFrom().getYaw()!=e.getTo().getYaw() || e.getFrom().getPitch()!=e.getTo().getPitch())
+            activity.put(e.getPlayer().getUniqueId(), System.currentTimeMillis());
+    }
+    @EventHandler public void onJoin(PlayerJoinEvent e) {
+        activity.put(e.getPlayer().getUniqueId(), System.currentTimeMillis());
+        Bukkit.getScheduler().runTask(this, this::updateAll);
+    }
+    private String dimension(World w) {
+        return switch (w.getEnvironment()) { case NETHER -> "Nether"; case THE_END -> "End"; default -> "Overworld"; };
+    }
+    private String uptime() {
+        long sec=(System.currentTimeMillis()-started)/1000, h=sec/3600, m=(sec%3600)/60;
+        return h>0 ? h+"h "+m+"m" : m+"m "+(sec%60)+"s";
+    }
+    @Override public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
+        if (!command.getName().equalsIgnoreCase("tablist")) return false;
+        if (!sender.hasPermission("bettertablist.admin")) { sender.sendMessage(color("&cYou don't have permission.")); return true; }
+        if (args.length==1 && args[0].equalsIgnoreCase("reload")) {
+            reloadConfig(); startUpdater(); updateAll();
+            sender.sendMessage(color("&aBetterTablistPaper configuration reloaded.")); return true;
+        }
+        sender.sendMessage(color("&eUsage: /tablist reload")); return true;
+    }
+}

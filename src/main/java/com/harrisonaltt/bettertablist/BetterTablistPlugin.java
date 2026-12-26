@@ -24,6 +24,7 @@ import java.lang.management.ManagementFactory;
 import java.text.DecimalFormat;
 import java.text.SimpleDateFormat;
 import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -31,7 +32,7 @@ public final class BetterTablistPlugin extends JavaPlugin implements Listener {
     private static final Pattern HEX = Pattern.compile("&#([A-Fa-f0-9]{6})");
     private static final Pattern GRADIENT = Pattern.compile("<gradient:#([A-Fa-f0-9]{6}):#([A-Fa-f0-9]{6})>(.*?)</gradient>", Pattern.DOTALL);
     private static final DecimalFormat DECIMAL = new DecimalFormat("0.0");
-    private final Map<UUID, Long> activity = new HashMap<>();
+    private final Map<UUID, Long> activity = new ConcurrentHashMap<>();
     private BukkitTask updater;
     private long started;
     private int headerFrame, footerFrame;
@@ -82,6 +83,12 @@ public final class BetterTablistPlugin extends JavaPlugin implements Listener {
     }
 
     private int rankWeight(Player p) {
+        if (getConfig().getString("appearance.name-formatting-provider", "LP").equalsIgnoreCase("FTB")) {
+            try {
+                String value = papi(p, getConfig().getString("integrations.ftb.rank-power-placeholder", "%ftbranks_rank_power%"));
+                return Integer.parseInt(value.replaceAll("[^0-9-]", ""));
+            } catch (NumberFormatException ignored) { return 0; }
+        }
         if (!Bukkit.getPluginManager().isPluginEnabled("LuckPerms")) return 0;
         try {
             Class<?> provider = Class.forName("net.luckperms.api.LuckPermsProvider");
@@ -147,6 +154,7 @@ public final class BetterTablistPlugin extends JavaPlugin implements Listener {
             }
         } else if (providerMode.equals("NONE")) {
             result = format.replace("{name}", p.getName()).replace("{display_name}", p.getDisplayName())
+                    .replace("{prefix}", "").replace("{suffix}", "").replace("{rank}", "").replace("{primary_group}", "")
                     .replace("{world}", p.getWorld().getName()).replace("{dimension}", dimension(p.getWorld()))
                     .replace("{health}", DECIMAL.format(p.getHealth())).replace("{ping}", String.valueOf(p.getPing()))
                     .replace("{gamemode}", p.getGameMode().name());

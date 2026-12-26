@@ -52,7 +52,7 @@ public final class BetterTablistPlugin extends JavaPlugin implements Listener {
         if (updater != null) updater.cancel();
         for (Player p : Bukkit.getOnlinePlayers()) {
             p.sendPlayerListHeaderAndFooter(Component.empty(), Component.empty());
-            p.setPlayerListName(p.getName());
+            p.playerListName(Component.text(p.getName()));
         }
     }
 
@@ -89,8 +89,8 @@ public final class BetterTablistPlugin extends JavaPlugin implements Listener {
             String f = footers.isEmpty() ? "" : footers.get(footerFrame % footers.size());
             if (!tips.isEmpty()) f += "#N" + tips.get(tipFrame % tips.size());
             p.sendPlayerListHeaderAndFooter(render(h, p), render(f, p));
-            p.setPlayerListName(color(playerName(p)));
-            p.setPlayerListOrder(i);
+            p.playerListName(LegacyComponentSerializer.legacySection().deserialize(color(playerName(p))));
+            p.setPlayerListOrder(i + 1);
         }
         int animationInterval = Math.max(1, getConfig().getInt("appearance.animation-interval", 1));
         if (++animationCounter >= animationInterval) {

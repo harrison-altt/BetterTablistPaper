@@ -328,7 +328,7 @@ public final class BetterTablistPlugin extends JavaPlugin implements Listener {
         String value = PlainTextComponentSerializer.plainText().serialize(e.message());
         Bukkit.getScheduler().runTask(this, () -> {
             if (path.equals("appearance.header") || path.equals("appearance.footer")) {
-                List<String> frames = value.isBlank() ? new ArrayList<>() : Arrays.asList(value.split("\\\\|", -1));
+                List<String> frames = value.isBlank() ? new ArrayList<>() : Arrays.asList(value.split("\\|", -1));
                 getConfig().set(path, frames);
             } else if (path.equals("sorting.sort-mode")) {
                 String mode = value.trim().toUpperCase(Locale.ROOT);

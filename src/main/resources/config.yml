@@ -34,6 +34,7 @@ integrations:
   ftb:
     # Set this to the name-format placeholder provided by your FTB Ranks bridge expansion.
     name-format-placeholder: "%ftbranks_name_format%"
+    rank-power-placeholder: "%ftbranks_rank_power%"
   placeholders:
     # Set these to placeholders supplied by compatible economy/level plugins or expansions.
     balance: ""

@@ -155,12 +155,16 @@ public final class BetterTablistPlugin extends JavaPlugin implements Listener {
             } catch (ReflectiveOperationException ignored) { }
         }
         String rank = primaryGroup.isBlank() ? ChatColor.stripColor(ChatColor.translateAlternateColorCodes('&', prefix)) : primaryGroup;
+        String ftbRankPrefix = papi(p, getConfig().getString("integrations.ftb.rank-prefix-placeholder", "%ftbranks_rank_prefix%"));
+        if (ftbRankPrefix.equals("%ftbranks_rank_prefix%")) ftbRankPrefix = "";
+        String rankPrefix = prefix.isBlank() ? ftbRankPrefix : prefix;
         String result = format.replace("{name}", p.getName()).replace("{prefix}", prefix)
-                .replace("{suffix}", suffix).replace("{rank}", rank)
+                .replace("{rank_prefix}", rankPrefix).replace("{suffix}", suffix).replace("{rank}", rank)
                 .replace("{primary_group}", primaryGroup).replace("{display_name}", p.getDisplayName())
                 .replace("{world}", p.getWorld().getName()).replace("{dimension}", dimension(p.getWorld()))
                 .replace("{health}", DECIMAL.format(p.getHealth())).replace("{ping}", String.valueOf(p.getPing()))
-                .replace("{gamemode}", p.getGameMode().name());
+                .replace("{gamemode}", p.getGameMode().name())
+                .replace("{playtime}", (p.getStatistic(org.bukkit.Statistic.PLAY_ONE_MINUTE) / 72000) + "h");
         String providerMode = getConfig().getString("appearance.name-formatting-provider", "LP").toUpperCase(Locale.ROOT);
         if (providerMode.equals("FTB")) {
             String ftbFormat = papi(p, getConfig().getString("integrations.ftb.name-format-placeholder", "%ftbranks_name_format%"));
@@ -168,14 +172,16 @@ public final class BetterTablistPlugin extends JavaPlugin implements Listener {
                 result = ftbFormat.replace("{display_name}", p.getDisplayName())
                         .replace("{name}", p.getName()).replace("{world}", p.getWorld().getName())
                         .replace("{dimension}", dimension(p.getWorld())).replace("{health}", DECIMAL.format(p.getHealth()))
-                        .replace("{ping}", String.valueOf(p.getPing())).replace("{gamemode}", p.getGameMode().name());
+                        .replace("{ping}", String.valueOf(p.getPing())).replace("{gamemode}", p.getGameMode().name())
+                        .replace("{playtime}", (p.getStatistic(org.bukkit.Statistic.PLAY_ONE_MINUTE) / 72000) + "h");
             }
         } else if (providerMode.equals("NONE")) {
             result = format.replace("{name}", p.getName()).replace("{display_name}", p.getDisplayName())
                     .replace("{prefix}", "").replace("{suffix}", "").replace("{rank}", "").replace("{primary_group}", "")
                     .replace("{world}", p.getWorld().getName()).replace("{dimension}", dimension(p.getWorld()))
                     .replace("{health}", DECIMAL.format(p.getHealth())).replace("{ping}", String.valueOf(p.getPing()))
-                    .replace("{gamemode}", p.getGameMode().name());
+                    .replace("{gamemode}", p.getGameMode().name())
+                    .replace("{playtime}", (p.getStatistic(org.bukkit.Statistic.PLAY_ONE_MINUTE) / 72000) + "h");
         }
         boolean afk = isAfk(p);
         result = result.replace("#AFK", afk ? getConfig().getString("players.afk.label", "[AFK]") : "");
@@ -240,7 +246,8 @@ public final class BetterTablistPlugin extends JavaPlugin implements Listener {
                 .replace("{level}", getConfig().getString("integrations.placeholders.level", ""))
                 .replace("{star}", getConfig().getString("integrations.placeholders.star", ""))
                 .replace("{title}", getConfig().getString("integrations.placeholders.title", ""))
-                .replace("{badge}", getConfig().getString("integrations.placeholders.badge", ""));
+                .replace("{badge}", getConfig().getString("integrations.placeholders.badge", ""))
+                .replace("{xp}", getConfig().getString("integrations.placeholders.xp", ""));
         return LegacyComponentSerializer.legacySection().deserialize(color(papi(p, s)));
     }
 

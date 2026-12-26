@@ -37,7 +37,8 @@ public final class BetterTablistPlugin extends JavaPlugin implements Listener {
     private final Map<UUID, Long> activity = new ConcurrentHashMap<>();
     private BukkitTask updater;
     private long started;
-    private int headerFrame, footerFrame;
+    private int headerFrame, footerFrame, tipFrame, animationCounter;
+    private long tipElapsedTicks;
 
     @Override public void onEnable() {
         saveDefaultConfig();
@@ -64,6 +65,16 @@ public final class BetterTablistPlugin extends JavaPlugin implements Listener {
     private void updateAll() {
         List<String> headers = getConfig().getStringList("appearance.header");
         List<String> footers = getConfig().getStringList("appearance.footer");
+        List<String> tips = getConfig().getStringList("appearance.footer-tips");
+        long updateTicks = Math.max(1, getConfig().getLong("appearance.update-interval-ticks", 20));
+        if (!tips.isEmpty()) {
+            tipElapsedTicks += updateTicks;
+            long tipInterval = Math.max(1, getConfig().getLong("appearance.tip-interval-seconds", 15)) * 20L;
+            if (tipElapsedTicks >= tipInterval) {
+                tipElapsedTicks %= tipInterval;
+                tipFrame = (tipFrame + 1) % tips.size();
+            }
+        }
         List<Player> players = new ArrayList<>(Bukkit.getOnlinePlayers());
         String sort = getConfig().getString("sorting.sort-mode", "RANK").toUpperCase(Locale.ROOT);
         if (sort.equals("ALPHABETICAL")) {
@@ -76,12 +87,17 @@ public final class BetterTablistPlugin extends JavaPlugin implements Listener {
             Player p = players.get(i);
             String h = headers.isEmpty() ? "" : headers.get(headerFrame % headers.size());
             String f = footers.isEmpty() ? "" : footers.get(footerFrame % footers.size());
+            if (!tips.isEmpty()) f += "#N" + tips.get(tipFrame % tips.size());
             p.sendPlayerListHeaderAndFooter(render(h, p), render(f, p));
             p.setPlayerListName(color(playerName(p)));
             p.setPlayerListOrder(i);
         }
-        if (!headers.isEmpty()) headerFrame = (headerFrame + 1) % headers.size();
-        if (!footers.isEmpty()) footerFrame = (footerFrame + 1) % footers.size();
+        int animationInterval = Math.max(1, getConfig().getInt("appearance.animation-interval", 1));
+        if (++animationCounter >= animationInterval) {
+            animationCounter = 0;
+            if (!headers.isEmpty()) headerFrame = (headerFrame + 1) % headers.size();
+            if (!footers.isEmpty()) footerFrame = (footerFrame + 1) % footers.size();
+        }
     }
 
     private int rankWeight(Player p) {
@@ -164,7 +180,21 @@ public final class BetterTablistPlugin extends JavaPlugin implements Listener {
         boolean afk = isAfk(p);
         result = result.replace("#AFK", afk ? getConfig().getString("players.afk.label", "[AFK]") : "");
         if (afk && getConfig().getBoolean("players.afk.grey-out", true)) result = "&7" + result;
-        return papi(p, result);
+        return papi(p, applyRankGradient(p, result, prefix));
+    }
+
+    private String applyRankGradient(Player player, String formattedName, String prefix) {
+        String rankId = primaryGroup(player);
+        if (getConfig().getString("appearance.name-formatting-provider", "LP").equalsIgnoreCase("FTB")) {
+            rankId = rankName(player);
+        }
+        if (rankId == null || rankId.isBlank()) return formattedName;
+        List<String> stops = getConfig().getStringList("rank-gradients." + rankId.toLowerCase(Locale.ROOT));
+        if (stops.size() < 2) return formattedName;
+        String label = prefix == null || prefix.isBlank() ? rankId : prefix;
+        if (!formattedName.contains(label)) return formattedName;
+        String gradient = "<gradient:" + stops.get(0) + ":" + stops.get(1) + ">" + label + "</gradient>";
+        return formattedName.replace(label, gradient);
     }
 
     private Component render(String input, Player p) {

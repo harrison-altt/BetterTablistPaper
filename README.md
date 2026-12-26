@@ -15,7 +15,8 @@ A native Paper plugin remake of Better Tablist 1.8 for Minecraft 26.3. Target ru
 - Server TPS, MSPT, CPU, heap memory, and uptime; spark-backed 1m/5m TPS and MSPT 95th-percentile metrics when spark is installed.
 - Online/max player count, per-viewer player name/ping/world/dimension/health/gamemode, date, and time placeholders.
 - Optional balance, formatted balance, level, star, title, badge, and XP tokens through configured PlaceholderAPI mappings.
-- /tablist reload reloads the config without restarting.
+- `/tablist editor` opens an in-game inventory editor. Select Header, Footer, Player Name Format, or Sorting; enter the new value in chat and it is saved immediately. Use `|` between animated header/footer frames and `#N` for line breaks.
+- `/tablist reload` reloads the config without restarting.
 
 ## Optional integrations on Paper
 
@@ -51,9 +52,11 @@ Optional integration tokens: {balance}, {balance_formatted}, {level}, {star}, {t
 1. Build the project or download the BetterTablistPaper artifact from a successful GitHub Actions build.
 2. Put the JAR in the server plugins folder.
 3. Start Paper once and edit plugins/BetterTablistPaper/config.yml.
-4. Run /tablist reload after changes.
+4. Run `/tablist editor` in-game to edit the header, footer, player-name format, and sorting without touching files. Or edit `config.yml` and run `/tablist reload`.
 
-Permission: bettertablist.admin (operators by default).
+Commands: `/tablist editor` and `/tablist reload`.
+
+Permission: `bettertablist.admin` (operators by default).
 
 ## Build
 

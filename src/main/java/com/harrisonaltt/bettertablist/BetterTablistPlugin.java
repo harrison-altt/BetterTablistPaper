@@ -3,6 +3,13 @@ package com.harrisonaltt.bettertablist;
 import net.kyori.adventure.text.Component;
 import io.papermc.paper.event.player.AsyncChatEvent;
 import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer;
+import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
+import org.bukkit.Material;
+import org.bukkit.inventory.Inventory;
+import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.meta.ItemMeta;
+import org.bukkit.event.inventory.InventoryClickEvent;
+
 import org.bukkit.Bukkit;
 import org.bukkit.ChatColor;
 import org.bukkit.World;
@@ -35,6 +42,8 @@ public final class BetterTablistPlugin extends JavaPlugin implements Listener {
     private static final Pattern TAG_GRADIENT = Pattern.compile("<#([A-Fa-f0-9]{6})>(.*?)</#([A-Fa-f0-9]{6})>", Pattern.DOTALL);
     private static final DecimalFormat DECIMAL = new DecimalFormat("0.0");
     private final Map<UUID, Long> activity = new ConcurrentHashMap<>();
+    private final Map<UUID, String> pendingEdits = new ConcurrentHashMap<>();
+    private static final String EDITOR_TITLE = "Better Tablist Editor";
     private BukkitTask updater;
     private long started;
     private int headerFrame, footerFrame, tipFrame, animationCounter;
@@ -310,7 +319,86 @@ public final class BetterTablistPlugin extends JavaPlugin implements Listener {
     }
 
     private void markActive(Player player) { activity.put(player.getUniqueId(), System.currentTimeMillis()); }
-    @EventHandler public void onChat(AsyncChatEvent e) { markActive(e.getPlayer()); }
+    @EventHandler public void onChat(AsyncChatEvent e) {
+        Player player = e.getPlayer();
+        markActive(player);
+        String path = pendingEdits.remove(player.getUniqueId());
+        if (path == null) return;
+        e.setCancelled(true);
+        String value = PlainTextComponentSerializer.plainText().serialize(e.message());
+        Bukkit.getScheduler().runTask(this, () -> {
+            if (path.equals("appearance.header") || path.equals("appearance.footer")) {
+                List<String> frames = value.isBlank() ? new ArrayList<>() : Arrays.asList(value.split("\\\\|", -1));
+                getConfig().set(path, frames);
+            } else if (path.equals("sorting.sort-mode")) {
+                String mode = value.trim().toUpperCase(Locale.ROOT);
+                if (!List.of("NONE", "ALPHABETICAL", "RANK").contains(mode)) {
+                    player.sendMessage(color("&cInvalid sorting mode. Use NONE, ALPHABETICAL, or RANK."));
+                    return;
+                }
+                getConfig().set(path, mode);
+            } else {
+                getConfig().set(path, value);
+            }
+            saveConfig();
+            startUpdater();
+            updateAll();
+            player.sendMessage(color("&aSaved " + path + " and refreshed the tab list."));
+        });
+    }
+
+    @EventHandler public void onEditorClick(InventoryClickEvent event) {
+        if (!PlainTextComponentSerializer.plainText().serialize(event.getView().title()).equals(EDITOR_TITLE)) return;
+        event.setCancelled(true);
+        if (!(event.getWhoClicked() instanceof Player player)) return;
+        String path = switch (event.getRawSlot()) {
+            case 10 -> "appearance.header";
+            case 12 -> "appearance.footer";
+            case 14 -> "appearance.display-name-format";
+            case 16 -> "sorting.sort-mode";
+            default -> null;
+        };
+        if (event.getRawSlot() == 22) {
+            reloadConfig();
+            startUpdater();
+            updateAll();
+            player.closeInventory();
+            player.sendMessage(color("&aTab list configuration reloaded."));
+            return;
+        }
+        if (path == null || event.getRawSlot() >= event.getView().getTopInventory().getSize()) return;
+        pendingEdits.put(player.getUniqueId(), path);
+        player.closeInventory();
+        player.sendMessage(color("&eEnter the new value for &f" + path + "&e in chat."));
+        if (path.equals("appearance.header") || path.equals("appearance.footer")) {
+            player.sendMessage(color("&7Use | between animation frames. Use #N for a new line. Current value: &f"
+                    + String.join(" | ", getConfig().getStringList(path))));
+        } else if (path.equals("sorting.sort-mode")) {
+            player.sendMessage(color("&7Allowed values: NONE, ALPHABETICAL, RANK. Current: &f" + getConfig().getString(path)));
+        } else {
+            player.sendMessage(color("&7Use {name}, {prefix}, {suffix}, {rank}, {rank_prefix}, {world}, {ping}, {health}, {playtime}. Current: &f"
+                    + getConfig().getString(path, "")));
+        }
+    }
+
+    private void openEditor(Player player) {
+        Inventory inventory = Bukkit.createInventory(null, 27, Component.text(EDITOR_TITLE));
+        editorItem(inventory, 10, Material.WRITABLE_BOOK, "&bEdit Header Frames", "&7Change animated tab header");
+        editorItem(inventory, 12, Material.WRITABLE_BOOK, "&bEdit Footer Frames", "&7Change animated tab footer");
+        editorItem(inventory, 14, Material.NAME_TAG, "&ePlayer Name Format", "&7Change prefixes, suffixes and placeholders");
+        editorItem(inventory, 16, Material.HOPPER, "&ePlayer Sorting", "&7Choose NONE, ALPHABETICAL or RANK");
+        editorItem(inventory, 22, Material.LIME_DYE, "&aSave / Reload", "&7Reload config and refresh every player");
+        player.openInventory(inventory);
+    }
+
+    private void editorItem(Inventory inventory, int slot, Material material, String name, String lore) {
+        ItemStack item = new ItemStack(material);
+        ItemMeta meta = item.getItemMeta();
+        meta.displayName(LegacyComponentSerializer.legacySection().deserialize(color(name)));
+        meta.lore(List.of(LegacyComponentSerializer.legacySection().deserialize(color(lore))));
+        item.setItemMeta(meta);
+        inventory.setItem(slot, item);
+    }
     @EventHandler public void onCommand(PlayerCommandPreprocessEvent e) { markActive(e.getPlayer()); }
     @EventHandler public void onInteract(PlayerInteractEvent e) { markActive(e.getPlayer()); }
     @EventHandler public void onAnimation(PlayerAnimationEvent e) { markActive(e.getPlayer()); }
@@ -438,10 +526,16 @@ public final class BetterTablistPlugin extends JavaPlugin implements Listener {
     @Override public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
         if (!command.getName().equalsIgnoreCase("tablist")) return false;
         if (!sender.hasPermission("bettertablist.admin")) { sender.sendMessage(color("&cYou don't have permission.")); return true; }
-        if (args.length==1 && args[0].equalsIgnoreCase("reload")) {
+        if (args.length == 1 && args[0].equalsIgnoreCase("reload")) {
             reloadConfig(); startUpdater(); updateAll();
             sender.sendMessage(color("&aBetterTablistPaper configuration reloaded.")); return true;
         }
-        sender.sendMessage(color("&eUsage: /tablist reload")); return true;
+        if (args.length == 1 && (args[0].equalsIgnoreCase("editor") || args[0].equalsIgnoreCase("edit"))) {
+            if (!(sender instanceof Player player)) {
+                sender.sendMessage(color("&cOnly players can open the in-game editor.")); return true;
+            }
+            openEditor(player); return true;
+        }
+        sender.sendMessage(color("&eUsage: /tablist <editor|reload>")); return true;
     }
 }

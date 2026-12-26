@@ -4,7 +4,7 @@ main: com.harrisonaltt.bettertablist.BetterTablistPlugin
 api-version: '26.3'
 author: harrison-altt
 description: Animated, configurable tab list for Paper servers.
-softdepend: [LuckPerms, spark]
+softdepend: [LuckPerms, spark, PlaceholderAPI]
 commands:
   tablist:
     description: Manage BetterTablistPaper.

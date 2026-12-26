@@ -58,8 +58,12 @@ public final class BetterTablistPlugin extends JavaPlugin implements Listener {
         List<String> footers = getConfig().getStringList("appearance.footer");
         List<Player> players = new ArrayList<>(Bukkit.getOnlinePlayers());
         String sort = getConfig().getString("sorting.sort-mode", "RANK").toUpperCase(Locale.ROOT);
-        if (sort.equals("ALPHABETICAL") || sort.equals("RANK"))
+        if (sort.equals("ALPHABETICAL")) {
             players.sort(Comparator.comparing(Player::getName, String.CASE_INSENSITIVE_ORDER));
+        } else if (sort.equals("RANK")) {
+            players.sort(Comparator.comparingInt(this::rankWeight).reversed()
+                    .thenComparing(Player::getName, String.CASE_INSENSITIVE_ORDER));
+        }
         for (int i = 0; i < players.size(); i++) {
             Player p = players.get(i);
             String h = headers.isEmpty() ? "" : headers.get(headerFrame % headers.size());
@@ -70,6 +74,25 @@ public final class BetterTablistPlugin extends JavaPlugin implements Listener {
         }
         if (!headers.isEmpty()) headerFrame = (headerFrame + 1) % headers.size();
         if (!footers.isEmpty()) footerFrame = (footerFrame + 1) % footers.size();
+    }
+
+    private int rankWeight(Player p) {
+        if (!Bukkit.getPluginManager().isPluginEnabled("LuckPerms")) return 0;
+        try {
+            Class<?> provider = Class.forName("net.luckperms.api.LuckPermsProvider");
+            Object api = provider.getMethod("get").invoke(null);
+            Object users = api.getClass().getMethod("getUserManager").invoke(api);
+            Object user = users.getClass().getMethod("getUser", UUID.class).invoke(users, p.getUniqueId());
+            if (user == null) return 0;
+            String groupName = String.valueOf(user.getClass().getMethod("getPrimaryGroup").invoke(user));
+            Object groups = api.getClass().getMethod("getGroupManager").invoke(api);
+            Object group = groups.getClass().getMethod("getGroup", String.class).invoke(groups, groupName);
+            if (group == null) return 0;
+            Object weight = group.getClass().getMethod("getWeight").invoke(group);
+            return ((Number) weight.getClass().getMethod("orElse", int.class).invoke(weight, 0)).intValue();
+        } catch (ReflectiveOperationException | RuntimeException ignored) {
+            return 0;
+        }
     }
 
     private String playerName(Player p) {

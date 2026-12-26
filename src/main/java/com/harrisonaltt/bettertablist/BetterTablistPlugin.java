@@ -173,11 +173,13 @@ public final class BetterTablistPlugin extends JavaPlugin implements Listener {
                         .replace("{name}", p.getName()).replace("{world}", p.getWorld().getName())
                         .replace("{dimension}", dimension(p.getWorld())).replace("{health}", DECIMAL.format(p.getHealth()))
                         .replace("{ping}", String.valueOf(p.getPing())).replace("{gamemode}", p.getGameMode().name())
+                        .replace("{rank}", rankName(p)).replace("{rank_prefix}", ftbRankPrefix)
+                        .replace("{prefix}", "").replace("{suffix}", "").replace("{primary_group}", "")
                         .replace("{playtime}", (p.getStatistic(org.bukkit.Statistic.PLAY_ONE_MINUTE) / 72000) + "h");
             }
         } else if (providerMode.equals("NONE")) {
             result = format.replace("{name}", p.getName()).replace("{display_name}", p.getDisplayName())
-                    .replace("{prefix}", "").replace("{suffix}", "").replace("{rank}", "").replace("{primary_group}", "")
+                    .replace("{prefix}", "").replace("{rank_prefix}", "").replace("{suffix}", "").replace("{rank}", "").replace("{primary_group}", "")
                     .replace("{world}", p.getWorld().getName()).replace("{dimension}", dimension(p.getWorld()))
                     .replace("{health}", DECIMAL.format(p.getHealth())).replace("{ping}", String.valueOf(p.getPing()))
                     .replace("{gamemode}", p.getGameMode().name())

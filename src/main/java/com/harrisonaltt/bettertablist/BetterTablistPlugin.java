@@ -193,16 +193,16 @@ public final class BetterTablistPlugin extends JavaPlugin implements Listener {
             if (bean instanceof com.sun.management.OperatingSystemMXBean ext) cpu = Math.max(0, ext.getCpuLoad() * 100);
         } catch (Throwable ignored) { }
         long used = rt.totalMemory() - rt.freeMemory();
-        s = s.replace("#TPS", DECIMAL.format(tps)).replace("#CTPS", (tps >= 18 ? "&a" : tps >= 15 ? "&e" : "&c") + DECIMAL.format(tps))
-                .replace("#MSPT", DECIMAL.format(mspt)).replace("#CMSPT", (mspt <= 40 ? "&a" : mspt <= 50 ? "&e" : "&c") + DECIMAL.format(mspt))
-                .replace("#CPU", DECIMAL.format(cpu)).replace("#CCPU", (cpu < 75 ? "&a" : cpu < 90 ? "&e" : "&c") + DECIMAL.format(cpu))
-                .replace("#MEMORY", String.format(Locale.US, "%.0f MB", used / 1048576.0))
-                .replace("#TPS_1M", sparkTps1m).replace("#TPS_5M", sparkTps5m)
+        s = s.replace("#TPS_1M", sparkTps1m).replace("#TPS_5M", sparkTps5m)
                 .replace("#CTPS_1M", spark == null ? "" : (tps1m >= 18 ? "&a" : tps1m >= 15 ? "&e" : "&c") + sparkTps1m)
                 .replace("#CTPS_5M", spark == null ? "" : (tps5m >= 18 ? "&a" : tps5m >= 15 ? "&e" : "&c") + sparkTps5m)
                 .replace("#MSPT_P95", sparkMspt95)
                 .replace("#CMSPT_P95", spark == null ? "" : (mspt95 <= 40 ? "&a" : mspt95 <= 50 ? "&e" : "&c") + sparkMspt95)
-                .replace("#N", "\n");
+                .replace("#TPS", DECIMAL.format(tps)).replace("#CTPS", (tps >= 18 ? "&a" : tps >= 15 ? "&e" : "&c") + DECIMAL.format(tps))
+                .replace("#MSPT", DECIMAL.format(mspt)).replace("#CMSPT", (mspt <= 40 ? "&a" : mspt <= 50 ? "&e" : "&c") + DECIMAL.format(mspt))
+                .replace("#CPU", DECIMAL.format(cpu)).replace("#CCPU", (cpu < 75 ? "&a" : cpu < 90 ? "&e" : "&c") + DECIMAL.format(cpu))
+                .replace("#MEMORY", String.format(Locale.US, "%.0f MB", used / 1048576.0))
+                .replace("#N", "\\n");
         s = s.replace("{balance}", getConfig().getString("integrations.placeholders.balance", ""))
                 .replace("{balance_formatted}", getConfig().getString("integrations.placeholders.balance-formatted", ""))
                 .replace("{level}", getConfig().getString("integrations.placeholders.level", ""))

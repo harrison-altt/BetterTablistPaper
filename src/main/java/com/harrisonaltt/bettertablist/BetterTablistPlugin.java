@@ -1,6 +1,7 @@
 package com.harrisonaltt.bettertablist;
 
 import net.kyori.adventure.text.Component;
+import io.papermc.paper.event.player.AsyncChatEvent;
 import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer;
 import org.bukkit.Bukkit;
 import org.bukkit.ChatColor;
@@ -11,6 +12,10 @@ import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
 import org.bukkit.event.player.PlayerJoinEvent;
+import org.bukkit.event.player.PlayerQuitEvent;
+import org.bukkit.event.player.PlayerAnimationEvent;
+import org.bukkit.event.player.PlayerCommandPreprocessEvent;
+import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.event.player.PlayerMoveEvent;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.scheduler.BukkitTask;
@@ -161,13 +166,18 @@ public final class BetterTablistPlugin extends JavaPlugin implements Listener {
         if (p != null) s = s.replace("#PLAYERNAME", p.getName()).replace("#PING", String.valueOf(p.getPing()))
                 .replace("#WORLD", p.getWorld().getName()).replace("#DIMENSION", dimension(p.getWorld()))
                 .replace("#HEALTH", DECIMAL.format(p.getHealth())).replace("#GAMEMODE", p.getGameMode().name())
-                .replace("#RANK", p.getName()).replace("#AFK", isAfk(p) ? getConfig().getString("players.afk.label", "[AFK]") : "");
+                .replace("#RANK", primaryGroup(p)).replace("#AFK", isAfk(p) ? getConfig().getString("players.afk.label", "[AFK]") : "");
         double tps = 20, mspt = 0, tps1m = 20, tps5m = 20, mspt95 = 0;
         try { tps = Math.min(20, Bukkit.getTPS()[0]); mspt = Bukkit.getAverageTickTime(); } catch (Throwable ignored) { }
         tps1m = tps;
         tps5m = tps;
         double[] spark = sparkStats();
-        if (spark != null) { tps1m = spark[0]; tps5m = spark[1]; mspt95 = spark[2]; }
+        String sparkTps1m = "", sparkTps5m = "", sparkMspt95 = "";
+        if (spark != null) {
+            tps1m = spark[0]; tps5m = spark[1]; mspt95 = spark[2];
+            sparkTps1m = DECIMAL.format(tps1m); sparkTps5m = DECIMAL.format(tps5m);
+            sparkMspt95 = DECIMAL.format(mspt95);
+        }
         Runtime rt = Runtime.getRuntime();
         double cpu = 0;
         try {
@@ -179,11 +189,11 @@ public final class BetterTablistPlugin extends JavaPlugin implements Listener {
                 .replace("#MSPT", DECIMAL.format(mspt)).replace("#CMSPT", (mspt <= 40 ? "&a" : mspt <= 50 ? "&e" : "&c") + DECIMAL.format(mspt))
                 .replace("#CPU", DECIMAL.format(cpu)).replace("#CCPU", (cpu < 75 ? "&a" : cpu < 90 ? "&e" : "&c") + DECIMAL.format(cpu))
                 .replace("#MEMORY", String.format(Locale.US, "%.0f MB", used / 1048576.0))
-                .replace("#TPS_1M", DECIMAL.format(tps1m)).replace("#TPS_5M", DECIMAL.format(tps5m))
-                .replace("#CTPS_1M", (tps1m >= 18 ? "&a" : tps1m >= 15 ? "&e" : "&c") + DECIMAL.format(tps1m))
-                .replace("#CTPS_5M", (tps5m >= 18 ? "&a" : tps5m >= 15 ? "&e" : "&c") + DECIMAL.format(tps5m))
-                .replace("#MSPT_P95", DECIMAL.format(mspt95))
-                .replace("#CMSPT_P95", (mspt95 <= 40 ? "&a" : mspt95 <= 50 ? "&e" : "&c") + DECIMAL.format(mspt95))
+                .replace("#TPS_1M", sparkTps1m).replace("#TPS_5M", sparkTps5m)
+                .replace("#CTPS_1M", spark == null ? "" : (tps1m >= 18 ? "&a" : tps1m >= 15 ? "&e" : "&c") + sparkTps1m)
+                .replace("#CTPS_5M", spark == null ? "" : (tps5m >= 18 ? "&a" : tps5m >= 15 ? "&e" : "&c") + sparkTps5m)
+                .replace("#MSPT_P95", sparkMspt95)
+                .replace("#CMSPT_P95", spark == null ? "" : (mspt95 <= 40 ? "&a" : mspt95 <= 50 ? "&e" : "&c") + sparkMspt95)
                 .replace("#N", "\n");
         s = s.replace("{balance}", getConfig().getString("integrations.placeholders.balance", ""))
                 .replace("{balance_formatted}", getConfig().getString("integrations.placeholders.balance-formatted", ""))
@@ -206,17 +216,18 @@ public final class BetterTablistPlugin extends JavaPlugin implements Listener {
             Class<?> tpsWindow = Class.forName("me.lucko.spark.api.statistic.StatisticWindow$TicksPerSecond");
             Object oneMinute = tpsWindow.getField("MINUTES_1").get(null);
             Object fiveMinutes = tpsWindow.getField("MINUTES_5").get(null);
+            Class<?> windowBase = Class.forName("me.lucko.spark.api.statistic.StatisticWindow");
             Object tpsStatistic = sparkClass.getMethod("tps").invoke(spark);
             double one = 20, five = 20, p95 = 0;
             if (tpsStatistic != null) {
-                one = ((Number) tpsStatistic.getClass().getMethod("poll", tpsWindow).invoke(tpsStatistic, oneMinute)).doubleValue();
-                five = ((Number) tpsStatistic.getClass().getMethod("poll", tpsWindow).invoke(tpsStatistic, fiveMinutes)).doubleValue();
+                one = ((Number) tpsStatistic.getClass().getMethod("poll", windowBase).invoke(tpsStatistic, oneMinute)).doubleValue();
+                five = ((Number) tpsStatistic.getClass().getMethod("poll", windowBase).invoke(tpsStatistic, fiveMinutes)).doubleValue();
             }
             Class<?> msptWindow = Class.forName("me.lucko.spark.api.statistic.StatisticWindow$MillisPerTick");
             Object minute = msptWindow.getField("MINUTES_1").get(null);
             Object msptStatistic = sparkClass.getMethod("mspt").invoke(spark);
             if (msptStatistic != null) {
-                Object average = msptStatistic.getClass().getMethod("poll", msptWindow).invoke(msptStatistic, minute);
+                Object average = msptStatistic.getClass().getMethod("poll", windowBase).invoke(msptStatistic, minute);
                 p95 = ((Number) average.getClass().getMethod("percentile95th").invoke(average)).doubleValue();
             }
             return new double[]{one, five, p95};
@@ -224,6 +235,24 @@ public final class BetterTablistPlugin extends JavaPlugin implements Listener {
             return null;
         }
     }
+
+    private String primaryGroup(Player player) {
+        if (!Bukkit.getPluginManager().isPluginEnabled("LuckPerms")) return "";
+        try {
+            Class<?> provider = Class.forName("net.luckperms.api.LuckPermsProvider");
+            Object api = provider.getMethod("get").invoke(null);
+            Object users = api.getClass().getMethod("getUserManager").invoke(api);
+            Object user = users.getClass().getMethod("getUser", UUID.class).invoke(users, player.getUniqueId());
+            return user == null ? "" : String.valueOf(user.getClass().getMethod("getPrimaryGroup").invoke(user));
+        } catch (ReflectiveOperationException ignored) { return ""; }
+    }
+
+    private void markActive(Player player) { activity.put(player.getUniqueId(), System.currentTimeMillis()); }
+    @EventHandler public void onChat(AsyncChatEvent e) { markActive(e.getPlayer()); }
+    @EventHandler public void onCommand(PlayerCommandPreprocessEvent e) { markActive(e.getPlayer()); }
+    @EventHandler public void onInteract(PlayerInteractEvent e) { markActive(e.getPlayer()); }
+    @EventHandler public void onAnimation(PlayerAnimationEvent e) { markActive(e.getPlayer()); }
+    @EventHandler public void onQuit(PlayerQuitEvent e) { activity.remove(e.getPlayer().getUniqueId()); }
 
     private String papi(Player player, String input) {
         if (input == null || input.isEmpty() || player == null
@@ -279,7 +308,7 @@ public final class BetterTablistPlugin extends JavaPlugin implements Listener {
         if (e.getTo() == null) return;
         if (e.getFrom().getX()!=e.getTo().getX() || e.getFrom().getY()!=e.getTo().getY() || e.getFrom().getZ()!=e.getTo().getZ()
                 || e.getFrom().getYaw()!=e.getTo().getYaw() || e.getFrom().getPitch()!=e.getTo().getPitch())
-            activity.put(e.getPlayer().getUniqueId(), System.currentTimeMillis());
+            markActive(e.getPlayer());
     }
     @EventHandler public void onJoin(PlayerJoinEvent e) {
         activity.put(e.getPlayer().getUniqueId(), System.currentTimeMillis());

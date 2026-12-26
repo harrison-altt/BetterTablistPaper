@@ -114,17 +114,42 @@ public final class BetterTablistPlugin extends JavaPlugin implements Listener {
                 }
             } catch (ReflectiveOperationException ignored) { }
         }
-        String rank = ChatColor.stripColor(ChatColor.translateAlternateColorCodes('&', prefix));
+        String primaryGroup = "";
+        if (Bukkit.getPluginManager().isPluginEnabled("LuckPerms")) {
+            try {
+                Class<?> provider = Class.forName("net.luckperms.api.LuckPermsProvider");
+                Object api = provider.getMethod("get").invoke(null);
+                Object users = api.getClass().getMethod("getUserManager").invoke(api);
+                Object user = users.getClass().getMethod("getUser", UUID.class).invoke(users, p.getUniqueId());
+                if (user != null) primaryGroup = String.valueOf(user.getClass().getMethod("getPrimaryGroup").invoke(user));
+            } catch (ReflectiveOperationException ignored) { }
+        }
+        String rank = primaryGroup.isBlank() ? ChatColor.stripColor(ChatColor.translateAlternateColorCodes('&', prefix)) : primaryGroup;
         String result = format.replace("{name}", p.getName()).replace("{prefix}", prefix)
                 .replace("{suffix}", suffix).replace("{rank}", rank)
-                .replace("{primary_group}", rank).replace("{display_name}", p.getName())
+                .replace("{primary_group}", primaryGroup).replace("{display_name}", p.getDisplayName())
                 .replace("{world}", p.getWorld().getName()).replace("{dimension}", dimension(p.getWorld()))
                 .replace("{health}", DECIMAL.format(p.getHealth())).replace("{ping}", String.valueOf(p.getPing()))
                 .replace("{gamemode}", p.getGameMode().name());
+        String providerMode = getConfig().getString("appearance.name-formatting-provider", "LP").toUpperCase(Locale.ROOT);
+        if (providerMode.equals("FTB")) {
+            String ftbFormat = papi(p, getConfig().getString("integrations.ftb.name-format-placeholder", "%ftbranks_name_format%"));
+            if (!ftbFormat.isBlank() && !ftbFormat.equals("%ftbranks_name_format%")) {
+                result = ftbFormat.replace("{display_name}", p.getDisplayName())
+                        .replace("{name}", p.getName()).replace("{world}", p.getWorld().getName())
+                        .replace("{dimension}", dimension(p.getWorld())).replace("{health}", DECIMAL.format(p.getHealth()))
+                        .replace("{ping}", String.valueOf(p.getPing())).replace("{gamemode}", p.getGameMode().name());
+            }
+        } else if (providerMode.equals("NONE")) {
+            result = format.replace("{name}", p.getName()).replace("{display_name}", p.getDisplayName())
+                    .replace("{world}", p.getWorld().getName()).replace("{dimension}", dimension(p.getWorld()))
+                    .replace("{health}", DECIMAL.format(p.getHealth())).replace("{ping}", String.valueOf(p.getPing()))
+                    .replace("{gamemode}", p.getGameMode().name());
+        }
         boolean afk = isAfk(p);
         result = result.replace("#AFK", afk ? getConfig().getString("players.afk.label", "[AFK]") : "");
         if (afk && getConfig().getBoolean("players.afk.grey-out", true)) result = "&7" + result;
-        return result;
+        return papi(p, result);
     }
 
     private Component render(String input, Player p) {
@@ -137,8 +162,12 @@ public final class BetterTablistPlugin extends JavaPlugin implements Listener {
                 .replace("#WORLD", p.getWorld().getName()).replace("#DIMENSION", dimension(p.getWorld()))
                 .replace("#HEALTH", DECIMAL.format(p.getHealth())).replace("#GAMEMODE", p.getGameMode().name())
                 .replace("#RANK", p.getName()).replace("#AFK", isAfk(p) ? getConfig().getString("players.afk.label", "[AFK]") : "");
-        double tps = 20, mspt = 0;
+        double tps = 20, mspt = 0, tps1m = 20, tps5m = 20, mspt95 = 0;
         try { tps = Math.min(20, Bukkit.getTPS()[0]); mspt = Bukkit.getAverageTickTime(); } catch (Throwable ignored) { }
+        tps1m = tps;
+        tps5m = tps;
+        double[] spark = sparkStats();
+        if (spark != null) { tps1m = spark[0]; tps5m = spark[1]; mspt95 = spark[2]; }
         Runtime rt = Runtime.getRuntime();
         double cpu = 0;
         try {
@@ -150,8 +179,62 @@ public final class BetterTablistPlugin extends JavaPlugin implements Listener {
                 .replace("#MSPT", DECIMAL.format(mspt)).replace("#CMSPT", (mspt <= 40 ? "&a" : mspt <= 50 ? "&e" : "&c") + DECIMAL.format(mspt))
                 .replace("#CPU", DECIMAL.format(cpu)).replace("#CCPU", (cpu < 75 ? "&a" : cpu < 90 ? "&e" : "&c") + DECIMAL.format(cpu))
                 .replace("#MEMORY", String.format(Locale.US, "%.0f MB", used / 1048576.0))
+                .replace("#TPS_1M", DECIMAL.format(tps1m)).replace("#TPS_5M", DECIMAL.format(tps5m))
+                .replace("#CTPS_1M", (tps1m >= 18 ? "&a" : tps1m >= 15 ? "&e" : "&c") + DECIMAL.format(tps1m))
+                .replace("#CTPS_5M", (tps5m >= 18 ? "&a" : tps5m >= 15 ? "&e" : "&c") + DECIMAL.format(tps5m))
+                .replace("#MSPT_P95", DECIMAL.format(mspt95))
+                .replace("#CMSPT_P95", (mspt95 <= 40 ? "&a" : mspt95 <= 50 ? "&e" : "&c") + DECIMAL.format(mspt95))
                 .replace("#N", "\n");
-        return LegacyComponentSerializer.legacySection().deserialize(color(s));
+        s = s.replace("{balance}", getConfig().getString("integrations.placeholders.balance", ""))
+                .replace("{balance_formatted}", getConfig().getString("integrations.placeholders.balance-formatted", ""))
+                .replace("{level}", getConfig().getString("integrations.placeholders.level", ""))
+                .replace("{star}", getConfig().getString("integrations.placeholders.star", ""))
+                .replace("{title}", getConfig().getString("integrations.placeholders.title", ""))
+                .replace("{badge}", getConfig().getString("integrations.placeholders.badge", ""));
+        return LegacyComponentSerializer.legacySection().deserialize(color(papi(p, s)));
+    }
+
+
+    private double[] sparkStats() {
+        if (!getConfig().getBoolean("performance.use-spark-if-installed", true)
+                || !Bukkit.getPluginManager().isPluginEnabled("spark")) return null;
+        try {
+            Class<?> sparkClass = Class.forName("me.lucko.spark.api.Spark");
+            Object registration = Bukkit.getServicesManager().getRegistration(sparkClass);
+            if (registration == null) return null;
+            Object spark = registration.getClass().getMethod("getProvider").invoke(registration);
+            Class<?> tpsWindow = Class.forName("me.lucko.spark.api.statistic.StatisticWindow$TicksPerSecond");
+            Object oneMinute = tpsWindow.getField("MINUTES_1").get(null);
+            Object fiveMinutes = tpsWindow.getField("MINUTES_5").get(null);
+            Object tpsStatistic = sparkClass.getMethod("tps").invoke(spark);
+            double one = 20, five = 20, p95 = 0;
+            if (tpsStatistic != null) {
+                one = ((Number) tpsStatistic.getClass().getMethod("poll", tpsWindow).invoke(tpsStatistic, oneMinute)).doubleValue();
+                five = ((Number) tpsStatistic.getClass().getMethod("poll", tpsWindow).invoke(tpsStatistic, fiveMinutes)).doubleValue();
+            }
+            Class<?> msptWindow = Class.forName("me.lucko.spark.api.statistic.StatisticWindow$MillisPerTick");
+            Object minute = msptWindow.getField("MINUTES_1").get(null);
+            Object msptStatistic = sparkClass.getMethod("mspt").invoke(spark);
+            if (msptStatistic != null) {
+                Object average = msptStatistic.getClass().getMethod("poll", msptWindow).invoke(msptStatistic, minute);
+                p95 = ((Number) average.getClass().getMethod("percentile95th").invoke(average)).doubleValue();
+            }
+            return new double[]{one, five, p95};
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    private String papi(Player player, String input) {
+        if (input == null || input.isEmpty() || player == null
+                || !getConfig().getBoolean("integrations.placeholderapi.enabled", true)
+                || !Bukkit.getPluginManager().isPluginEnabled("PlaceholderAPI")) return input == null ? "" : input;
+        try {
+            Class<?> papi = Class.forName("me.clip.placeholderapi.PlaceholderAPI");
+            return String.valueOf(papi.getMethod("setPlaceholders", Player.class, String.class).invoke(null, player, input));
+        } catch (ReflectiveOperationException ignored) {
+            return input;
+        }
     }
 
     private String color(String input) {

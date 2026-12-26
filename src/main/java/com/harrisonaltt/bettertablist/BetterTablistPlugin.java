@@ -172,7 +172,7 @@ public final class BetterTablistPlugin extends JavaPlugin implements Listener {
                 .replace("#UPTIME", uptime()).replace("#DATE", new SimpleDateFormat(getConfig().getString("format.date-pattern", "MM/dd/yyyy")).format(new Date()))
                 .replace("#TIME", new SimpleDateFormat(getConfig().getString("format.time-pattern", "hh:mm a")).format(new Date()));
         if (p != null) s = s.replace("#PLAYERNAME", p.getName()).replace("#PING", String.valueOf(p.getPing()))
-                .replace("#WORLD", p.getWorld().getName()).replace("#DIMENSION", dimension(p.getWorld()))
+                .replace("#WORLD", p.getWorld().getName()).replace("#DIMENSION", dimensionSymbol(p.getWorld()))
                 .replace("#HEALTH", DECIMAL.format(p.getHealth())).replace("#GAMEMODE", p.getGameMode().name())
                 .replace("#RANK", rankName(p)).replace("#AFK", isAfk(p) ? getConfig().getString("players.afk.label", "[AFK]") : "");
         double tps = 20, mspt = 0, tps1m = 20, tps5m = 20, mspt95 = 0;
@@ -337,6 +337,11 @@ public final class BetterTablistPlugin extends JavaPlugin implements Listener {
     }
     private String dimension(World w) {
         return switch (w.getEnvironment()) { case NETHER -> "Nether"; case THE_END -> "End"; default -> "Overworld"; };
+    }
+    private String dimensionSymbol(World w) {
+        String key = switch (w.getEnvironment()) { case NETHER -> "nether"; case THE_END -> "end"; default -> "overworld"; };
+        return getConfig().getString("appearance.dimension-symbols." + key,
+                switch (key) { case "nether" -> "♨"; case "end" -> "✦"; default -> "☀"; });
     }
     private String uptime() {
         long sec=(System.currentTimeMillis()-started)/1000, h=sec/3600, m=(sec%3600)/60;

@@ -43,6 +43,7 @@ integrations:
     name-format-placeholder: "%ftbranks_name_format%"
     rank-power-placeholder: "%ftbranks_rank_power%"
     rank-name-placeholder: "%ftbranks_rank%"
+    rank-prefix-placeholder: "%ftbranks_rank_prefix%"
   placeholders:
     # Set these to placeholders supplied by compatible economy/level plugins or expansions.
     balance: ""
@@ -51,6 +52,7 @@ integrations:
     star: ""
     title: ""
     badge: ""
+    xp: ""
 
 format:
   date-pattern: "MM/dd/yyyy"

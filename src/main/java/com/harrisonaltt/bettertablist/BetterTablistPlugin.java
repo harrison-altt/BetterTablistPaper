@@ -174,7 +174,7 @@ public final class BetterTablistPlugin extends JavaPlugin implements Listener {
         if (p != null) s = s.replace("#PLAYERNAME", p.getName()).replace("#PING", String.valueOf(p.getPing()))
                 .replace("#WORLD", p.getWorld().getName()).replace("#DIMENSION", dimension(p.getWorld()))
                 .replace("#HEALTH", DECIMAL.format(p.getHealth())).replace("#GAMEMODE", p.getGameMode().name())
-                .replace("#RANK", primaryGroup(p)).replace("#AFK", isAfk(p) ? getConfig().getString("players.afk.label", "[AFK]") : "");
+                .replace("#RANK", rankName(p)).replace("#AFK", isAfk(p) ? getConfig().getString("players.afk.label", "[AFK]") : "");
         double tps = 20, mspt = 0, tps1m = 20, tps5m = 20, mspt95 = 0;
         try { tps = Math.min(20, Bukkit.getTPS()[0]); mspt = Bukkit.getAverageTickTime(); } catch (Throwable ignored) { }
         tps1m = tps;
@@ -225,23 +225,36 @@ public final class BetterTablistPlugin extends JavaPlugin implements Listener {
             Object oneMinute = tpsWindow.getField("MINUTES_1").get(null);
             Object fiveMinutes = tpsWindow.getField("MINUTES_5").get(null);
             Class<?> windowBase = Class.forName("me.lucko.spark.api.statistic.StatisticWindow");
+            Class<?> doubleStatistic = Class.forName("me.lucko.spark.api.statistic.types.DoubleStatistic");
+            Class<?> genericStatistic = Class.forName("me.lucko.spark.api.statistic.types.GenericStatistic");
+            Class<?> averageInfo = Class.forName("me.lucko.spark.api.statistic.misc.DoubleAverageInfo");
             Object tpsStatistic = sparkClass.getMethod("tps").invoke(spark);
             double one = 20, five = 20, p95 = 0;
             if (tpsStatistic != null) {
-                one = ((Number) tpsStatistic.getClass().getMethod("poll", windowBase).invoke(tpsStatistic, oneMinute)).doubleValue();
-                five = ((Number) tpsStatistic.getClass().getMethod("poll", windowBase).invoke(tpsStatistic, fiveMinutes)).doubleValue();
+                one = ((Number) doubleStatistic.getMethod("poll", windowBase).invoke(tpsStatistic, oneMinute)).doubleValue();
+                five = ((Number) doubleStatistic.getMethod("poll", windowBase).invoke(tpsStatistic, fiveMinutes)).doubleValue();
             }
             Class<?> msptWindow = Class.forName("me.lucko.spark.api.statistic.StatisticWindow$MillisPerTick");
             Object minute = msptWindow.getField("MINUTES_1").get(null);
             Object msptStatistic = sparkClass.getMethod("mspt").invoke(spark);
             if (msptStatistic != null) {
-                Object average = msptStatistic.getClass().getMethod("poll", windowBase).invoke(msptStatistic, minute);
-                p95 = ((Number) average.getClass().getMethod("percentile95th").invoke(average)).doubleValue();
+                Object average = genericStatistic.getMethod("poll", windowBase).invoke(msptStatistic, minute);
+                p95 = ((Number) averageInfo.getMethod("percentile95th").invoke(average)).doubleValue();
             }
             return new double[]{one, five, p95};
         } catch (Throwable ignored) {
             return null;
         }
+    }
+
+    private String rankName(Player player) {
+        String mode = getConfig().getString("appearance.name-formatting-provider", "LP");
+        if (mode.equalsIgnoreCase("FTB")) {
+            String configured = getConfig().getString("integrations.ftb.rank-name-placeholder", "%ftbranks_rank%");
+            String value = papi(player, configured);
+            return value.equals(configured) ? "" : value;
+        }
+        return primaryGroup(player);
     }
 
     private String primaryGroup(Player player) {

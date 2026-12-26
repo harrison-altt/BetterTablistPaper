@@ -1,5 +1,7 @@
+# BetterTablistPaper configuration. Edit this file and run /tablist reload.
 appearance:
   server-name: "My Server"
+  # Each list entry is one animation frame. Frames advance every update interval.
   header:
     - "&8&m--------------------------------"
     - "#N<gradient:#55FFFF:#AA55FF>&l#SERVERNAME</gradient>#N&7Welcome, &f#PLAYERNAME"
@@ -7,19 +9,40 @@ appearance:
   footer:
     - "&7Online: &f#PLAYERCOUNT&7/&f#MAXPLAYERS  &8|  &7TPS: #CTPS"
     - "&7Ping: &f#PING ms  &8|  &7Uptime: &f#UPTIME"
+  # Provider: NONE, LP (LuckPerms), or FTB (through a configured PlaceholderAPI expansion).
+  name-formatting-provider: LP
   display-name-format: "{prefix}{name}{suffix} &7#AFK"
   update-interval-ticks: 20
+
 sorting:
-  # NONE, ALPHABETICAL, or RANK
+  # NONE preserves server join order; ALPHABETICAL sorts names; RANK sorts by provider weight.
   sort-mode: RANK
+
 players:
   afk:
     enabled: true
     idle-seconds: 300
     label: "[AFK]"
     grey-out: true
+
 performance:
-  enabled: true
+  use-spark-if-installed: true
+
+integrations:
+  placeholderapi:
+    enabled: true
+  ftb:
+    # Set this to the name-format placeholder provided by your FTB Ranks bridge expansion.
+    name-format-placeholder: "%ftbranks_name_format%"
+  placeholders:
+    # Set these to placeholders supplied by compatible economy/level plugins or expansions.
+    balance: ""
+    balance-formatted: ""
+    level: ""
+    star: ""
+    title: ""
+    badge: ""
+
 format:
   date-pattern: "MM/dd/yyyy"
   time-pattern: "hh:mm a"

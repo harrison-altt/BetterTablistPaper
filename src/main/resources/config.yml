@@ -13,6 +13,10 @@ appearance:
   name-formatting-provider: LP
   display-name-format: "{prefix}{name}{suffix} &7#AFK"
   update-interval-ticks: 20
+  dimension-symbols:
+    overworld: "☀"
+    nether: "♨"
+    end: "✦"
 
 sorting:
   # NONE preserves server join order; ALPHABETICAL sorts names; RANK sorts by provider weight.

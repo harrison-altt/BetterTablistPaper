@@ -31,7 +31,8 @@ import java.util.regex.Pattern;
 public final class BetterTablistPlugin extends JavaPlugin implements Listener {
     private static final Pattern HEX = Pattern.compile("&#([A-Fa-f0-9]{6})");
     private static final Pattern HEX_TAG = Pattern.compile("<#([A-Fa-f0-9]{6})>");
-    private static final Pattern GRADIENT = Pattern.compile("<gradient:#([A-Fa-f0-9]{6}):#([A-Fa-f0-9]{6})>(.*?)</gradient>", Pattern.DOTALL);
+    private static final Pattern GRADIENT = Pattern.compile("<gradient:((?:#[A-Fa-f0-9]{6}:)+#[A-Fa-f0-9]{6})>(.*?)</gradient>", Pattern.DOTALL);
+    private static final Pattern TAG_GRADIENT = Pattern.compile("<#([A-Fa-f0-9]{6})>(.*?)</#([A-Fa-f0-9]{6})>", Pattern.DOTALL);
     private static final DecimalFormat DECIMAL = new DecimalFormat("0.0");
     private final Map<UUID, Long> activity = new ConcurrentHashMap<>();
     private BukkitTask updater;
@@ -289,7 +290,16 @@ public final class BetterTablistPlugin extends JavaPlugin implements Listener {
     }
 
     private String color(String input) {
-        Matcher tags = HEX_TAG.matcher(input);
+        Matcher tagGradients = TAG_GRADIENT.matcher(input);
+        StringBuffer normalized = new StringBuffer();
+        while (tagGradients.find()) {
+            String replacement = "<gradient:#" + tagGradients.group(1) + ":#" + tagGradients.group(3)
+                    + ">" + tagGradients.group(2) + "</gradient>";
+            tagGradients.appendReplacement(normalized, Matcher.quoteReplacement(replacement));
+        }
+        tagGradients.appendTail(normalized);
+
+        Matcher tags = HEX_TAG.matcher(normalized.toString());
         StringBuffer tagged = new StringBuffer();
         while (tags.find()) tags.appendReplacement(tagged, Matcher.quoteReplacement("&#" + tags.group(1)));
         tags.appendTail(tagged);
@@ -297,7 +307,7 @@ public final class BetterTablistPlugin extends JavaPlugin implements Listener {
         Matcher gm = GRADIENT.matcher(tagged.toString());
         StringBuffer gradientText = new StringBuffer();
         while (gm.find()) gm.appendReplacement(gradientText,
-                Matcher.quoteReplacement(makeGradient(gm.group(3), gm.group(1), gm.group(2))));
+                Matcher.quoteReplacement(makeGradient(gm.group(2), gm.group(1))));
         gm.appendTail(gradientText);
 
         Matcher hm = HEX.matcher(gradientText.toString());
@@ -311,7 +321,7 @@ public final class BetterTablistPlugin extends JavaPlugin implements Listener {
         return ChatColor.translateAlternateColorCodes('&', out.toString());
     }
 
-    private String makeGradient(String text, String startHex, String endHex) {
+    private String makeGradient(String text, String colorList) {
         List<String> tokens = new ArrayList<>();
         int visibleCount = 0;
         for (int i = 0; i < text.length();) {
@@ -332,7 +342,9 @@ public final class BetterTablistPlugin extends JavaPlugin implements Listener {
             }
         }
 
-        int[] start = rgb(startHex), end = rgb(endHex);
+        String[] colorTokens = colorList.split(":");
+        int[][] stops = new int[colorTokens.length][];
+        for (int i = 0; i < colorTokens.length; i++) stops[i] = rgb(colorTokens[i].substring(1));
         StringBuilder out = new StringBuilder();
         int visibleIndex = 0;
         for (String token : tokens) {
@@ -341,16 +353,21 @@ public final class BetterTablistPlugin extends JavaPlugin implements Listener {
                 out.append(token);
                 continue;
             }
-            double ratio = visibleCount <= 1 ? 0 : (double) visibleIndex / (visibleCount - 1);
+            double progress = visibleCount <= 1 ? 0 : (double) visibleIndex / (visibleCount - 1);
+            double scaled = progress * (stops.length - 1);
+            int segment = Math.min((int) Math.floor(scaled), stops.length - 2);
+            double local = progress >= 1 ? 1 : scaled - segment;
+            int[] start = stops[segment], end = stops[segment + 1];
             String hex = String.format("%02X%02X%02X",
-                    (int) Math.round(start[0] + (end[0] - start[0]) * ratio),
-                    (int) Math.round(start[1] + (end[1] - start[1]) * ratio),
-                    (int) Math.round(start[2] + (end[2] - start[2]) * ratio));
+                    (int) Math.round(start[0] + (end[0] - start[0]) * local),
+                    (int) Math.round(start[1] + (end[1] - start[1]) * local),
+                    (int) Math.round(start[2] + (end[2] - start[2]) * local));
             out.append("&#").append(hex).append(token);
             visibleIndex++;
         }
         return out.toString();
     }
+
     private int[] rgb(String h) { return new int[]{Integer.parseInt(h.substring(0,2),16), Integer.parseInt(h.substring(2,4),16), Integer.parseInt(h.substring(4,6),16)}; }
     private boolean isAfk(Player p) {
         if (!getConfig().getBoolean("players.afk.enabled", true)) return false;

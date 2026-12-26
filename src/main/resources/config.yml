@@ -13,6 +13,9 @@ appearance:
   name-formatting-provider: LP
   display-name-format: "{prefix}{name}{suffix} &7#AFK"
   update-interval-ticks: 20
+  animation-interval: 1
+  footer-tips: []
+  tip-interval-seconds: 15
   dimension-symbols:
     overworld: "☀"
     nether: "♨"
@@ -52,3 +55,7 @@ integrations:
 format:
   date-pattern: "MM/dd/yyyy"
   time-pattern: "hh:mm a"
+
+# Optional rank label gradients. Keys are lowercase LuckPerms primary groups or FTB rank IDs.
+# Each entry needs two hex colors, for example: owner: ["#F6A6D8", "#8F7CFF"].
+rank-gradients: {}
